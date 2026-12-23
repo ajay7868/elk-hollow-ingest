@@ -2,12 +2,12 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Db } from "./db.js";
-import { isContactable, sha, worklist } from "./domain.js";
+import { isContactable, sha, todaysList, worklist } from "./domain.js";
 import { log } from "./log.js";
 
 type Role = "care_manager" | "ingest";
 interface Auth { tenant: string; role: Role }
-export interface Config { demoTenant: string; demoMode: boolean; keys: Map<string, Auth>; idleMinutes: number }
+export interface Config { demoTenant: string; demoMode: boolean; keys: Map<string, Auth>; idleMinutes: number; deadlineWeight: number }
 
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
 const OUTCOMES = ["reached", "voicemail", "no_answer", "wrong_number"];
@@ -20,7 +20,8 @@ export function configFromEnv(env = process.env): Config {
     const [key, tenant, role] = entry.split(":");
     if (key && tenant && (role === "care_manager" || role === "ingest")) keys.set(sha(key), { tenant, role });
   }
-  return { demoTenant, demoMode: env.DEMO_MODE === "true", keys, idleMinutes: 15 };
+  const weight = Number(env.DEADLINE_WEIGHT ?? 1.5); // set to 1 to roll the deadline weighting back
+  return { demoTenant, demoMode: env.DEMO_MODE === "true", keys, idleMinutes: 15, deadlineWeight: weight >= 1 ? weight : 1.5 };
 }
 
 async function body(req: IncomingMessage): Promise<any> {
@@ -95,6 +96,10 @@ export function app(db: Db, cfg: Config) {
       const gap = url.searchParams.get("gap");
       const list = worklist(await db.members(auth.tenant, params[0]!, gap, null), new Date());
       return [200, { care_manager: params[0], total: list.length, items: list.slice(offset, offset + limit) }];
+    }],
+    ["GET", "/v1/care-managers/:careManager/today", async ({ params, auth }) => {
+      const members = await db.members(auth.tenant, params[0]!, null, null);
+      return [200, { care_manager: params[0], ...todaysList(members, new Date(), cfg.deadlineWeight) }];
     }],
     ["POST", "/v1/members/:id/outcomes", async ({ req, params, auth }) => {
       const b = await body(req);

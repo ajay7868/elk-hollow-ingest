@@ -28,6 +28,7 @@ curl -H "Authorization: Bearer $TOKEN" "$BASE/v1/care-managers/Huang%20J./workli
 | `GET /v1/members?care_manager=&gap=` | Search and filter |
 | `GET /v1/members/:id` | Lookup by golden or source ID |
 | `GET /v1/care-managers/:name/worklist` | Prioritised worklist |
+| `GET /v1/care-managers/:name/today` | Today's 20, deadline-weighted |
 | `POST /v1/members/:id/outcomes` | Log contact: `{outcome, contacted_at}`, optional `Idempotency-Key` |
 | `POST /v1/ingest/members?source=` `/v1/ingest/claims` | Ingest (ingest role) |
 | `GET /v1/match-reviews` | Possible duplicates for a human |
@@ -44,6 +45,9 @@ curl -H "Authorization: Bearer $TOKEN" "$BASE/v1/care-managers/Huang%20J./workli
 - **Conflicts:** newest event time, then source rank. **Exceptions for safety:** any source's current opt-out wins, and a death date is never undone by another version.
 - **Opt-out:** `n/no/false/0` mean no, blank is `consent_unknown` (listed, flagged), anything else is opted out.
 - **Priority:** `risk_tier × open gaps + weeks since last contact (max 12; never = 12)`. Deceased, opted-out and gap-free members are excluded.
+
+## Today's 20
+Under 30 days to 31 December: `risk_tier × open gaps × 1.5 + weeks since contact`. Same exclusions as the worklist, plus members already contacted today (America/Los_Angeles). Wrong numbers and unknown consent stay, flagged. Scored on read, so nothing is stale. `DEADLINE_WEIGHT=1` rolls the weighting back.
 
 ## Data issues found
 | Issue | Handling |

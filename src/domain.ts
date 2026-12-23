@@ -132,6 +132,28 @@ export function worklist(members: Golden[], now: Date) {
     .sort((a, b) => b.priority - a.priority || b.risk_tier - a.risk_tier || a.golden_id.localeCompare(b.golden_id));
 }
 
+/** Calendar date where the members live, so "today" does not flip in the middle of the afternoon. */
+export const localDate = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(d);
+
+/** Days from today to 31 December, the end of the measure year. */
+export function daysLeftInMeasureYear(now: Date): number {
+  const today = localDate(now);
+  return Math.round((Date.parse(`${today.slice(0, 4)}-12-31`) - Date.parse(today)) / 86_400_000);
+}
+
+/** Deadline-weighted call list. Built from the worklist, so the same exclusions apply; scored on read, so never stale. */
+export function todaysList(members: Golden[], now: Date, weight = 1.5, size = 20) {
+  const daysLeft = daysLeftInMeasureYear(now);
+  const multiplier = daysLeft < 30 ? weight : 1;
+  const today = localDate(now);
+  const items = worklist(members, now)
+    .filter((g) => !g.last_contact_at || localDate(new Date(g.last_contact_at)) !== today)
+    .map((g) => ({ ...g, score: g.risk_tier * g.open_gaps.length * multiplier + weeksSince(g.last_contact_at, now) }))
+    .sort((a, b) => b.score - a.score || b.risk_tier - a.risk_tier || a.golden_id.localeCompare(b.golden_id))
+    .slice(0, size);
+  return { date: today, days_left: daysLeft, deadline_multiplier: multiplier, items };
+}
+
 /** Returns a reason when a record cannot be trusted enough to ingest. */
 export function validateMember(m: any): string | null {
   if (!m || typeof m !== "object") return "not an object";

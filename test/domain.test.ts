@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildGolden, canonical, parseOptOut, priority, sha, weeksSince, worklist, type MemberPayload, type SourceVersion } from "../src/domain.js";
+import { buildGolden, canonical, parseOptOut, priority, sha, weeksSince, worklist, todaysList, daysLeftInMeasureYear, type MemberPayload, type SourceVersion } from "../src/domain.js";
 
 const base: MemberPayload = {
   member_id: "A", first_name: "Walter", last_name: "Test", sex: "F", birth_year: 1958, preferred_language: "en",
@@ -55,4 +55,21 @@ test("priority = tier x gaps + capped weeks", () => {
   assert.equal(weeksSince("2026-12-09T00:00:00Z", now), 2);
   const [g] = build([v({ risk_tier: 4, open_gaps: ["CBP", "COL-E"], last_contact_at: "2026-12-09T00:00:00Z" })]);
   assert.equal(priority(g!, now), 10);
+});
+test("today's 20: 1.5x on the gap term only, under 30 days", () => {
+  const [g] = build([v({ risk_tier: 4, open_gaps: ["CBP", "COL-E"], last_contact_at: "2026-12-09T20:00:00Z" })]);
+  const late = new Date("2026-12-23T20:00:00Z");
+  assert.equal(daysLeftInMeasureYear(late), 8);
+  assert.equal(todaysList([g!], late).items[0]!.score, 14); // 4*2*1.5 + 2 weeks
+  assert.equal(todaysList([g!], new Date("2026-12-01T20:00:00Z")).deadline_multiplier, 1); // exactly 30 days left
+  assert.equal(todaysList([g!], new Date("2026-12-02T20:00:00Z")).deadline_multiplier, 1.5);
+  assert.equal(todaysList([g!], late, 1).items[0]!.score, 10); // rolled back by config
+  assert.equal(priority(g!, late), 10); // full worklist unchanged
+});
+test("today's 20 caps at 20 and drops members contacted today", () => {
+  const many = build(Array.from({ length: 25 }, (_, i) => v({ member_id: `M${i}`, last_name: `L${"x".repeat(i + 1)}` })));
+  const now = new Date("2026-12-23T20:00:00Z");
+  assert.equal(todaysList(many, now).items.length, 20);
+  const done = { ...many[0]!, last_contact_at: "2026-12-23T17:00:00Z" };
+  assert.equal(todaysList([done], now).items.length, 0);
 });
